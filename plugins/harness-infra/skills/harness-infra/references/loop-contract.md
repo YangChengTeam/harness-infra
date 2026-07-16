@@ -6,9 +6,22 @@ Humans own `.harness/loop.json`. The runtime may read it but must not weaken or 
 {
   "schema_version": 1,
   "objective": "Ship the requested behavior",
+  "design": {
+    "intent": "The user's natural-language Loop intent",
+    "milestones": ["Repository-grounded milestone"],
+    "validation": ["How behavior will be tested"],
+    "acceptance_notes": ["Business-observable success condition"],
+    "constraints": ["Business and safety constraints"]
+  },
   "provider": "auto",
   "provider_fallback": true,
   "zero_interaction": true,
+  "orchestration": {
+    "auto_decompose": true,
+    "independent_verifier": true,
+    "max_subtasks": 8,
+    "parallelism": "safe-write-scopes"
+  },
   "worker": {
     "mode": "agent",
     "command": null
@@ -50,6 +63,8 @@ Humans own `.harness/loop.json`. The runtime may read it but must not weaken or 
 ## Semantics
 
 - `provider`: `auto`, `codex`, or `claude`.
+- `design`: lossless compilation of the user's Loop intent, validation method, acceptance language, milestones, and constraints. It becomes `task_spec.md`.
+- `orchestration`: planner/worker/verifier policy. Parallel work is allowed only for dependency-ready non-overlapping write scopes.
 - `provider_fallback`: after repeated provider/auth failures, try the other installed adapter once; task state remains unchanged.
 - `worker.mode`: use `agent` normally. `command` exists for deterministic loops and runtime tests.
 - `acceptance`: support `command` and `file_exists`. At least one required check is mandatory.

@@ -1,5 +1,7 @@
 # Agent orchestration protocol
 
+The public input is the user's ordinary prompt. Compile its Loop intent, validation method, acceptance criteria, and automation into `loop.json`; never require the user to operate Harness commands.
+
 ## Roles
 
 | Role | Writes product code | Responsibility |
@@ -26,6 +28,8 @@
 ```
 
 Reject cycles and unknown dependency IDs. Execute items only when every dependency is `completed`. Parallel execution requires non-overlapping `write_scope` values.
+
+At task creation, launch a fresh planner process and require a JSON DAG. If the planner process is unavailable or returns invalid JSON, derive a conservative sequential DAG from `design.milestones`. Each iteration selects one dependency-ready subtask for a fresh worker. A successful worker exit advances scheduling but never completes the Loop; only external acceptance plus the independent verifier can do that.
 
 ## Gate policy
 

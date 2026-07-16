@@ -1,6 +1,13 @@
 # Per-task state and provider adapters
 
-Each task is a restartable unit. Neither a Claude Code session nor a Codex task is authoritative; `{task}/state/` is.
+Each new intent is a separately numbered restartable unit at `.harness/tasks/task-NNNNNN/`. Neither a Claude Code session nor a Codex task is authoritative; `{task}/contract.json` and `{task}/state/` are. Never mutate an older task to represent a new intent.
+
+## Creation and queueing
+
+- Allocate task numbers monotonically through `.harness/state/registry.json`.
+- Snapshot objective, Loop design, validation, acceptance, automation, limits, and provider into `{task}/contract.json` before execution.
+- Generate every required state and log file before changing registry status from `ready` to `running`.
+- Allow new tasks to be enqueued while another task is running. The resident supervisor executes queued tasks without requiring user participation and returns to `idle` when the queue is empty.
 
 ## Required state
 
