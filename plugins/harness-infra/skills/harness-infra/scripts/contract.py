@@ -12,11 +12,28 @@ def configure(
     worker_command: str | None = None, on_success: list[str] | None = None,
     on_failure: list[str] | None = None, on_stall: list[str] | None = None,
     max_iterations: int | None = None, watchdog_stale_minutes: float | None = None,
+    intent: str | None = None, milestones: list[str] | None = None,
+    validation: list[str] | None = None, acceptance_notes: list[str] | None = None,
+    constraints: list[str] | None = None,
 ) -> dict[str, Any]:
     harness = require_harness(root)
     path = harness / "loop.json"
     contract = read_json(path, {})
     contract["objective"] = objective
+    design = contract.setdefault("design", {})
+    design["intent"] = intent or design.get("intent") or objective
+    for key, value in {
+        "milestones": milestones, "validation": validation,
+        "acceptance_notes": acceptance_notes, "constraints": constraints,
+    }.items():
+        if value is not None:
+            design[key] = value
+        else:
+            design.setdefault(key, [])
+    contract.setdefault("orchestration", {
+        "auto_decompose": True, "independent_verifier": True,
+        "max_subtasks": 8, "parallelism": "safe-write-scopes",
+    })
     if provider:
         contract["provider"] = provider
     if worker_command:

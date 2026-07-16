@@ -1,11 +1,11 @@
 ---
 name: harness-infra
-description: Create and run zero-interaction, long-horizon autonomous loops in any repository. Use when the user wants Claude Code or Codex to keep working unattended until machine-verifiable acceptance criteria pass; wants to define a loop objective, validation/acceptance checks, Git/deploy/business automation, budgets, watchdogs, or recovery behavior; or asks to initialize, start, stop, inspect, repair, or evolve an existing `.harness` loop. The user supplies business intent and executable acceptance contracts while the harness owns repeated fresh-agent execution, testing, stall detection, structural pivots, recovery, and evidence-based self-improvement. Do not use for ordinary one-off coding.
+description: Automatically turn a normal-language long-horizon task into a durable autonomous repository loop. Invoke implicitly when the user's prompt expresses a Loop intent plus validation or acceptance criteria, even when the user never mentions Harness, a skill, or a command. Compile the prompt into a task spec, executable gates, workflow, and subtask DAG; then orchestrate fresh Claude Code or Codex planner/worker/verifier agents until acceptance passes. Also use to inspect, stop, recover, or evolve an existing `.harness` loop. Do not require slash commands or `$harness-infra`, and do not use for ordinary one-off coding.
 ---
 
 # Harness Infra
 
-Run long-horizon engineering as a durable external loop. Require the user to define business behavior, not to operate each iteration.
+Run long-horizon engineering as a durable external loop. The user designs business behavior in an ordinary prompt; Harness compiles and operates it.
 
 Let `<skill-dir>` mean the directory containing this `SKILL.md`.
 
@@ -16,6 +16,21 @@ Let `<skill-dir>` mean the directory containing this `SKILL.md`.
 - Continue until every required acceptance check passes, the user creates a stop request, a user-defined limit is reached, or an external hard block makes execution impossible.
 - Treat only missing credentials, denied permissions, unavailable paid/external services, or irreducible conflicting business requirements as hard blocks. Record them and exit `blocked`; do not repeatedly ask.
 - Keep worker sessions disposable. Start a fresh Claude Code/Codex process every iteration and inject curated file state; never resume accumulated conversations.
+
+## Natural-language entry
+
+Treat a normal user prompt containing Loop intent, validation, and acceptance as the complete public interface. Do not tell the user to invoke this Skill, call a slash command, or operate `harness.py`.
+Never expose internal CLI instructions unless the user explicitly asks to diagnose or operate Harness internals.
+
+Internally, without pausing:
+
+1. initialize `.harness` when absent;
+2. compile the prompt into `loop.json.design`, objective, executable acceptance, automation, and limits;
+3. preserve the user's business meaning while inferring repository-specific commands;
+4. validate the contract and start the provider-matching resident supervisor;
+5. return only the compiled Loop summary, task path, PID, and status path.
+
+The runtime creates `task_spec.md`, asks a fresh planner agent for a bounded dependency DAG, assigns ready subtasks to fresh workers, and verifies final acceptance independently. CLI helpers are internal implementation details.
 
 ## Initialize
 
@@ -29,7 +44,7 @@ This creates `.harness/loop.json` plus durable state, memory, policies, and mana
 
 Each run creates `.harness/tasks/<task-id>/state/` and `/logs/` exactly as described in [references/task-protocol.md](references/task-protocol.md). Both provider adapters are created for every task, so a fresh Claude Code or Codex process can continue from the same files.
 
-## Define the user-owned loop
+## Compile the business-owned loop
 
 Read [references/loop-contract.md](references/loop-contract.md). Translate the user's business description into four things:
 
@@ -40,10 +55,10 @@ Read [references/loop-contract.md](references/loop-contract.md). Translate the u
 
 Infer safe defaults from the repository. Ask nothing when acceptance can be made concrete from tests, build scripts, issue text, or existing CI. If the requested outcome has no observable success condition, create the strongest provisional machine check and record the assumption.
 
-Use the helper or edit `.harness/loop.json` directly:
+Internally compile the user's prompt with the helper or edit `.harness/loop.json` directly. These commands are not user-facing:
 
 ```text
-python "<skill-dir>/scripts/harness.py" configure --root "." --objective "<goal>" --accept "tests=<test command>" --accept "e2e=<e2e command>" --on-success "<commit/deploy automation>"
+python "<skill-dir>/scripts/harness.py" configure --root "." --objective "<goal>" --intent "<loop intent>" --milestone "<milestone>" --validation "<method>" --acceptance-note "<business criterion>" --accept "tests=<test command>" --accept "e2e=<e2e command>" --on-success "<commit/deploy automation>"
 ```
 
 Never allow an agent worker to edit acceptance checks during a run. Those checks are user/business-owned infrastructure.
@@ -64,11 +79,12 @@ When `provider_fallback` is enabled, repeated provider/auth failures may switch 
 Each iteration automatically performs:
 
 1. heartbeat and state recovery;
-2. optional pre-iteration business automation;
-3. one fresh agent worker session;
-4. independent acceptance evaluation;
-5. failure/stall/success automation;
-6. state persistence and the next iteration when not accepted.
+2. planner-generated dependency DAG recovery;
+3. optional pre-iteration business automation;
+4. one dependency-ready subtask in a fresh worker session;
+5. independent executable acceptance evaluation;
+6. a fresh verifier audit after the DAG and gates pass;
+7. failure/stall/success automation and state persistence.
 
 At two stale iterations, inject a structurally different direction. At four, mark `attention_required` but continue trying diverse directions unless a hard block or configured limit is reached. Keep the guardian separate from worker behavior.
 
@@ -90,7 +106,7 @@ Do not stop merely because an agent produced a summary or question. Treat that a
 
 Acceptance is valid only when all required external checks pass and every `on_success` automation command exits successfully. Put scoped Git commit, push, deployment, notifications, or downstream business actions in `on_success`; put diagnostics and cleanup in failure/stall hooks.
 
-After completion, record repeated friction with evidence and deterministic verification, then promote only after the configured threshold:
+After completion, internally record repeated friction with evidence and deterministic verification, then promote only after the configured threshold:
 
 ```text
 python "<skill-dir>/scripts/harness.py" observe --root "." --symptom "<failure>" --rule "<automation>" --evidence "<run>" --verification "<check>"

@@ -5,9 +5,9 @@
 安装后，用户只负责定义业务 Loop：目标、验证、验收标准和事件自动化。例如：
 
 ```text
-使用 harness-infra 启动零交互 Loop：
-目标：完成支付回调幂等改造。
-验收：单元测试、契约测试和支付 E2E 全部通过。
+Loop 意图：持续完成支付回调幂等改造直到稳定。
+验证方式：单元测试、契约测试和支付 E2E。
+验收标准：所有门禁通过且重复事件只产生一次业务副作用。
 成功自动化：提交 Git、部署 staging、运行 smoke test。
 失败时：保存日志并继续修复；连续停滞时更换结构性方案。
 ```
@@ -30,18 +30,18 @@ claude plugin marketplace add D:\2026ai\harness-infra
 claude plugin install harness-infra@harness-skills
 ```
 
-安装后新开一个任务。Codex 中使用 `$harness-infra`；Claude Code 可以直接描述 Loop，或使用：
+安装后新开一个任务，直接用自然语言描述 Loop，不需要调用 Skill 或斜杠命令：
 
 ```text
-/harness-infra:harness-init
-/harness-infra:harness-run <目标、验收和自动化>
-/harness-infra:harness-status
-/harness-infra:harness-watchdog
-/harness-infra:harness-stop
-/harness-infra:harness-evolve
+Loop 意图：完成支付回调幂等改造并持续修复直到稳定。
+验证方式：单元测试、契约测试、支付沙箱 E2E、重复回调故障注入。
+验收标准：所有门禁通过；同一事件重复投递不会产生第二笔业务副作用。
+成功自动化：提交 Git、部署 staging、运行 smoke test。
 ```
 
-`harness-run` 配置完成后会立即启动后台 supervisor 并返回 PID，不需要保持聊天窗口。每个任务生成 `.harness/tasks/<task-id>/state/` 与 `/logs/`，并同时写入 Claude Code、Codex adapter；两种 agent 都从同一份任务状态恢复，不依赖聊天历史。`.harness/state/loop-runtime.json` 保存 supervisor 运行状态。
+Codex/Claude Code 会隐式启用 Harness，内部初始化 `.harness`、生成 task spec、拆分依赖 DAG、编排 planner/worker/verifier，并启动长程循环。脚本和 CLI 仅供 Agent 内部执行。
+
+内部编译完成后会立即启动后台 supervisor 并返回 PID，不需要保持聊天窗口。每个任务生成 `.harness/tasks/<task-id>/state/` 与 `/logs/`，并同时写入 Claude Code、Codex adapter；两种 agent 都从同一份任务状态恢复，不依赖聊天历史。`.harness/state/loop-runtime.json` 保存 supervisor 运行状态。
 
 ## 从 GitHub 安装
 

@@ -39,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
     config.add_argument("--on-stall", action="append")
     config.add_argument("--max-iterations", type=int)
     config.add_argument("--watchdog-stale-minutes", type=float)
+    config.add_argument("--intent")
+    config.add_argument("--milestone", action="append")
+    config.add_argument("--validation", action="append")
+    config.add_argument("--acceptance-note", action="append")
+    config.add_argument("--constraint", action="append")
 
     start = commands.add_parser("start")
     start.add_argument("--root", default=".")
@@ -103,7 +108,8 @@ def execute(args: argparse.Namespace) -> Any:
         return configure(
             root, args.objective, args.provider, args.accept, args.accept_file,
             args.worker_command, args.on_success, args.on_failure, args.on_stall,
-            args.max_iterations, args.watchdog_stale_minutes
+            args.max_iterations, args.watchdog_stale_minutes, args.intent,
+            args.milestone, args.validation, args.acceptance_note, args.constraint
         )
     if args.command == "start":
         return start_detached(root, args.provider, Path(__file__).resolve())

@@ -11,8 +11,10 @@ RULES = """# Autonomous harness contract
 
 - Read `.harness/HARNESS.md`, `.harness/manifest.json`, `.harness/loop.json`, and runtime state before work.
 - During an active loop, never ask routine questions or wait for feedback; make reversible assumptions and log decisions.
+- Treat the user's ordinary prompt as the Loop design; do not require Harness commands or explicit Skill invocation.
 - Treat `.harness/loop.json` acceptance and automation as human-owned and immutable to workers.
-- Use one fresh, non-resumed agent process per iteration; evaluate acceptance outside the worker.
+- Generate `task_spec.md` and a dependency DAG before product work; assign only dependency-ready subtasks.
+- Use fresh, non-resumed planner, worker, and verifier processes; evaluate acceptance outside the worker.
 - Run configured validation before success automation, commit, or deployment.
 - Persist each task under `.harness/tasks/<task-id>/state` and `/logs`; conversation memory is not authoritative.
 - Read `.harness/memory/rules.md` and apply promoted project knowledge.
@@ -50,6 +52,15 @@ def detect(root: Path) -> dict[str, Any]:
     return {"stacks": stacks or ["unknown"], "commands": commands}
 
 
+def acceptance_for(detection: dict[str, Any]) -> list[dict[str, Any]]:
+    checks = []
+    for name in ("lint", "test", "build", "e2e"):
+        command = detection["commands"].get(name)
+        if command:
+            checks.append({"id": name, "kind": "command", "command": command, "required": True})
+    return checks
+
+
 def initialize(root: Path, refresh: bool = False) -> dict[str, Any]:
     root = root.resolve()
     harness = root / ".harness"
@@ -77,8 +88,10 @@ def initialize(root: Path, refresh: bool = False) -> dict[str, Any]:
         "stages": [
             {"id": "heartbeat", "owner": "supervisor", "gate": "state persisted"},
             {"id": "before_iteration", "owner": "automation", "gate": "commands recorded"},
-            {"id": "work", "owner": "fresh-agent", "gate": "bounded iteration exits"},
+            {"id": "plan", "owner": "fresh-planner", "gate": "valid dependency DAG"},
+            {"id": "work", "owner": "fresh-worker", "gate": "one ready subtask per iteration"},
             {"id": "acceptance", "owner": "external-evaluator", "gate": "all required checks pass"},
+            {"id": "verify", "owner": "fresh-verifier", "gate": "diff and evidence audited"},
             {"id": "pivot", "owner": "supervisor", "gate": "direction diversity after stall"},
             {"id": "success", "owner": "automation", "gate": "all success commands pass"},
             {"id": "repeat_or_stop", "owner": "supervisor", "gate": "accepted, stopped, limited, or hard-blocked"}
@@ -91,19 +104,22 @@ def initialize(root: Path, refresh: bool = False) -> dict[str, Any]:
     })
     loop_path = harness / "loop.json"
     if not loop_path.exists():
-        acceptance = []
-        for name in ("lint", "test", "build", "e2e"):
-            command = detection["commands"].get(name)
-            if command:
-                acceptance.append({"id": name, "kind": "command", "command": command, "required": True})
         atomic_json(loop_path, {
             "schema_version": 1,
             "objective": "",
+            "design": {
+                "intent": "", "milestones": [], "validation": [],
+                "acceptance_notes": [], "constraints": []
+            },
             "provider": "auto",
             "provider_fallback": True,
             "zero_interaction": True,
+            "orchestration": {
+                "auto_decompose": True, "independent_verifier": True,
+                "max_subtasks": 8, "parallelism": "safe-write-scopes"
+            },
             "worker": {"mode": "agent", "command": None},
-            "acceptance": acceptance,
+            "acceptance": acceptance_for(detection),
             "automation": {
                 "before_iteration": [], "after_iteration": [],
                 "on_failure": [], "on_stall": [], "on_success": []

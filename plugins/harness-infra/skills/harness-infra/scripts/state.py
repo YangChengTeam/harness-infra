@@ -15,14 +15,33 @@ def task_paths(harness: Path, task_id: str) -> dict[str, Path]:
     return {"task": task, "state": task / "state", "logs": task / "logs"}
 
 
-def create_task(root: Path, goal: str, provider: str = "auto") -> dict[str, Any]:
+def _task_spec(contract: dict[str, Any]) -> str:
+    design = contract.get("design", {})
+    objective = str(contract["objective"])
+    intent = str(design.get("intent") or objective)
+    milestones = design.get("milestones") or ["Decompose the objective into repository-grounded subtasks."]
+    validation = design.get("validation") or [item.get("id", "required gate") for item in contract["acceptance"]]
+    notes = design.get("acceptance_notes") or ["Every required executable gate passes."]
+    constraints = design.get("constraints") or ["Do not weaken acceptance or overwrite unrelated work."]
+    gates = [f"- `{item.get('id')}`: {item.get('command') or item.get('path')}" for item in contract["acceptance"]]
+    sections = [
+        "# Task specification", "", "## Loop intent", "", intent, "", "## Objective", "", objective,
+        "", "## Milestones", "", *[f"- {item}" for item in milestones], "", "## Validation", "",
+        *[f"- {item}" for item in validation], "", "## Acceptance", "", *[f"- {item}" for item in notes],
+        *gates, "", "## Constraints", "", *[f"- {item}" for item in constraints], "",
+    ]
+    return "\n".join(sections)
+
+
+def create_task(root: Path, contract: dict[str, Any], provider: str = "auto") -> dict[str, Any]:
     harness = require_harness(root)
+    goal = str(contract["objective"])
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     digest = hashlib.sha256(goal.encode("utf-8")).hexdigest()[:8]
     task_id = f"{stamp}-task-{digest}-{uuid4().hex[:6]}"
     paths = task_paths(harness, task_id)
     state, logs = paths["state"], paths["logs"]
-    atomic_text(state / "task_spec.md", f"# Task\n\n{goal}\n\n## Success criteria\n\n- Every required acceptance check passes.\n- Success automation passes.\n- Residual risks are recorded.\n")
+    atomic_text(state / "task_spec.md", _task_spec(contract))
     progress = {
         "task_id": task_id, "goal": goal, "status": "ready", "stage": "discover",
         "provider": provider, "adapter": None, "iteration": 0, "total_findings": 0,
