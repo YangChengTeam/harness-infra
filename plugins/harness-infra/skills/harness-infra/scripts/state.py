@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from common import append_jsonl, atomic_json, atomic_text, now, read_json, require_harness
+from provider import adapter_specs
+
+
+def task_paths(harness: Path, task_id: str) -> dict[str, Path]:
+    task = harness / "tasks" / task_id
+    return {"task": task, "state": task / "state", "logs": task / "logs"}
+
+
+def create_task(root: Path, goal: str, provider: str = "auto") -> dict[str, Any]:
+    harness = require_harness(root)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    digest = hashlib.sha256(goal.encode("utf-8")).hexdigest()[:8]
+    task_id = f"{stamp}-task-{digest}-{uuid4().hex[:6]}"
+    paths = task_paths(harness, task_id)
+    state, logs = paths["state"], paths["logs"]
+    atomic_text(state / "task_spec.md", f"# Task\n\n{goal}\n\n## Success criteria\n\n- Every required acceptance check passes.\n- Success automation passes.\n- Residual risks are recorded.\n")
+    progress = {
+        "task_id": task_id, "goal": goal, "status": "ready", "stage": "discover",
+        "provider": provider, "adapter": None, "iteration": 0, "total_findings": 0,
+        "stale_count": 0, "last_seen": now(), "attention_required": False,
+        "acceptance_score": 0, "last_worker_returncode": None,
+    }
+    atomic_json(state / "progress.json", progress)
+    atomic_json(state / "subtasks.json", [])
+    atomic_json(state / "directions_tried.json", [])
+    atomic_text(state / "findings.jsonl", "")
+    atomic_text(state / "iteration_log.jsonl", "")
+    for adapter_id, spec in adapter_specs().items():
+        atomic_json(state / "adapters" / f"{adapter_id}.json", spec)
+    for name in ("work.jsonl", "orchestrator.jsonl", "heartbeat.jsonl"):
+        atomic_text(logs / name, "")
+    registry_path = harness / "state" / "registry.json"
+    registry = read_json(registry_path, {"tasks": []})
+    registry["tasks"].append({
+        "id": task_id, "goal": goal, "status": "ready", "created_at": now(),
+        "path": f".harness/tasks/{task_id}",
+    })
+    registry["updated_at"] = now()
+    atomic_json(registry_path, registry)
+    return progress
+
+
+def task_log(root: Path, task_id: str, stream: str, source: str, level: str,
+             name: str, detail: Any, **fields: Any) -> dict[str, Any]:
+    harness = require_harness(root)
+    paths = task_paths(harness, task_id)
+    if not paths["task"].exists():
+        raise FileNotFoundError(f"Unknown task: {task_id}")
+    record = {"ts": now(), "source": source, "level": level, "event": name, "detail": detail, **fields}
+    append_jsonl(paths["logs"] / f"{stream}.jsonl", record)
+    return record
+
+
+def event(root: Path, task_id: str, level: str, name: str, detail: str) -> dict[str, Any]:
+    harness = require_harness(root)
+    paths = task_paths(harness, task_id)
+    record = task_log(root, task_id, "work", "agent", level, name, detail)
+    append_jsonl(paths["state"] / "iteration_log.jsonl", record)
+    progress_path = paths["state"] / "progress.json"
+    progress = read_json(progress_path)
+    progress["last_seen"] = now()
+    atomic_json(progress_path, progress)
+    return record
+
+
+def update_progress(root: Path, task_id: str, **changes: Any) -> dict[str, Any]:
+    harness = require_harness(root)
+    path = task_paths(harness, task_id)["state"] / "progress.json"
+    progress = read_json(path)
+    if progress is None:
+        raise FileNotFoundError(f"Unknown task: {task_id}")
+    progress.update(changes)
+    progress["last_seen"] = now()
+    atomic_json(path, progress)
+    return progress
+
+
+def set_status(root: Path, task_id: str, status: str, stage: str | None) -> dict[str, Any]:
+    harness = require_harness(root)
+    progress = update_progress(root, task_id, status=status, stage=stage)
+    registry_path = harness / "state" / "registry.json"
+    registry = read_json(registry_path, {"tasks": []})
+    for item in registry["tasks"]:
+        if item["id"] == task_id:
+            item["status"] = status
+    registry["updated_at"] = now()
+    atomic_json(registry_path, registry)
+    return progress
+
+
+def status(root: Path, task_id: str | None = None) -> Any:
+    harness = require_harness(root)
+    if task_id:
+        paths = task_paths(harness, task_id)
+        return {
+            "progress": read_json(paths["state"] / "progress.json"),
+            "task_path": str(paths["task"]),
+            "logs": str(paths["logs"]),
+        }
+    return {
+        "loop": read_json(harness / "state" / "loop-runtime.json", {"status": "not-started"}),
+        "contract": read_json(harness / "loop.json", {}),
+        "tasks": read_json(harness / "state" / "registry.json", {"tasks": []}),
+    }

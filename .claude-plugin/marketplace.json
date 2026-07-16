@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "harness-skills",
+  "version": "0.3.0",
+  "description": "Installable skills for autonomous repository harnesses",
+  "owner": {
+    "name": "Harness Infra Contributors"
+  },
+  "plugins": [
+    {
+      "name": "harness-infra",
+      "description": "Initialize and evolve an autonomous coding harness in any repository",
+      "version": "0.3.0",
+      "author": {
+        "name": "Harness Infra Contributors"
+      },
+      "source": "./plugins/harness-infra",
+      "category": "development"
+    }
+  ]
+}

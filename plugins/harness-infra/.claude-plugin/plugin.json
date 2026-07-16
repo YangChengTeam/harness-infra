@@ -1,0 +1,8 @@
+{
+  "name": "harness-infra",
+  "version": "0.3.0",
+  "description": "Initialize and evolve an autonomous coding harness in any repository.",
+  "author": {
+    "name": "Harness Infra Contributors"
+  }
+}

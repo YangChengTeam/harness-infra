@@ -1,0 +1,4 @@
+interface:
+  display_name: "Harness Infra"
+  short_description: "Run zero-interaction long-horizon agent loops"
+  default_prompt: "Use $harness-infra to define and start a zero-interaction loop for this repository."

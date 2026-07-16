@@ -1,0 +1,31 @@
+{
+  "name": "harness-infra",
+  "version": "0.3.0+codex.20260716072246",
+  "description": "Initialize and evolve an autonomous coding harness in any repository.",
+  "author": {
+    "name": "Harness Infra Contributors"
+  },
+  "license": "MIT",
+  "keywords": [
+    "harness",
+    "agents",
+    "automation",
+    "self-improvement"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Harness Infra",
+    "shortDescription": "Bootstrap self-improving repository harnesses",
+    "longDescription": "Run resident zero-interaction loops with fresh agent sessions, external acceptance gates, event automation, stall pivots, watchdog recovery, and evidence-based self-evolution.",
+    "developerName": "Harness Infra Contributors",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Use $harness-infra to define and start an autonomous loop here.",
+      "Use $harness-infra to inspect or stop this repository loop."
+    ]
+  }
+}
