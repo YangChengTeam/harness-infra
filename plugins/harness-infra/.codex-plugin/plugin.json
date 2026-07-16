@@ -1,6 +1,6 @@
 {
   "name": "harness-infra",
-  "version": "0.3.1+codex.20260716090713",
+  "version": "0.3.2+codex.20260716092709",
   "description": "Initialize and evolve an autonomous coding harness in any repository.",
   "author": {
     "name": "Harness Infra Contributors"
@@ -24,7 +24,7 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Describe the Loop intent, validation method, and acceptance criteria; Harness will compile and run the agent workflow.",
+      "Describe a new Loop intent, validation method, and acceptance criteria; Harness will allocate a numbered task and run it without interaction.",
       "Use $harness-infra to inspect or stop this repository loop."
     ]
   }

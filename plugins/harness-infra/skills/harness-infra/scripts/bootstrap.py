@@ -16,7 +16,7 @@ RULES = """# Autonomous harness contract
 - Generate `task_spec.md` and a dependency DAG before product work; assign only dependency-ready subtasks.
 - Use fresh, non-resumed planner, worker, and verifier processes; evaluate acceptance outside the worker.
 - Run configured validation before success automation, commit, or deployment.
-- Persist each task under `.harness/tasks/<task-id>/state` and `/logs`; conversation memory is not authoritative.
+- Persist each new intent under its own `.harness/tasks/task-NNNNNN/state` and `/logs`; conversation memory is not authoritative.
 - Read `.harness/memory/rules.md` and apply promoted project knowledge.
 - After two stale iterations, change a structural assumption and record the new direction; continue until accepted or hard-blocked.
 - Never weaken a quality gate, overwrite unrelated changes, force-push, or deploy with failed gates.
@@ -131,12 +131,14 @@ def initialize(root: Path, refresh: bool = False) -> dict[str, Any]:
             "watchdog": {"stale_after_minutes": 120, "restart": True}
         })
     if not (harness / "state" / "registry.json").exists():
-        atomic_json(harness / "state" / "registry.json", {"tasks": [], "updated_at": now()})
+        atomic_json(harness / "state" / "registry.json", {
+            "next_task_number": 1, "tasks": [], "updated_at": now()
+        })
     for relative, initial in {
         "memory/observations.jsonl": "",
         "memory/rules.md": "# Promoted harness rules\n\nNo rule has met the evidence threshold.\n",
         "logs/heartbeat.jsonl": "",
-        ".gitignore": "logs/supervisor.log\nstate/loop.lock\ntasks/*/logs/providers/\n",
+        ".gitignore": "logs/supervisor.log\nstate/loop.lock\nstate/registry.lock\nstate/supervisor-start.lock\ntasks/*/logs/providers/\n",
     }.items():
         path = harness / relative
         if not path.exists():
@@ -150,15 +152,15 @@ def initialize(root: Path, refresh: bool = False) -> dict[str, Any]:
 def _harness_doc(detection: dict[str, Any]) -> str:
     return f"""# Repository harness
 
-This directory is the durable control plane for agent work. The installed `harness-infra` skill is the executable protocol. Humans own `loop.json`; the runtime owns loop state.
+This directory is the durable control plane for agent work. The installed `harness-infra` skill is the executable protocol. Humans provide each Loop intent, validation method, and acceptance criteria; the runtime snapshots that contract per task and owns execution state.
 
 Detected stacks: {', '.join(detection['stacks'])}
 
 ## Lifecycle
 
-Define the objective, executable acceptance checks, and event automation in `loop.json`. Start the resident supervisor. It launches a fresh agent each iteration, evaluates acceptance independently, pivots after stalls, and continues without interaction until acceptance passes or an external hard block occurs.
+Each new business intent is compiled through the internal `loop.json` template, enqueued as the next numbered task, and started automatically. The resident supervisor stays alive across tasks, launches a fresh agent each iteration, evaluates acceptance independently, pivots after stalls, and continues without interaction until acceptance passes or an external hard block occurs.
 
-Every run creates `.harness/tasks/<task-id>/`. Its `state/` is provider-neutral and its `logs/` normalizes Claude Code and Codex activity. Adapter descriptors under `state/adapters/` make provider changes recoverable without resuming a chat session.
+Every intent creates `.harness/tasks/task-NNNNNN/` with an immutable `contract.json`. Its `state/` is provider-neutral and its `logs/` normalizes Claude Code and Codex activity. Adapter descriptors under `state/adapters/` make provider changes recoverable without resuming a chat session.
 
 ## Invariants
 

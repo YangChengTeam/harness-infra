@@ -12,7 +12,7 @@ Loop 意图：持续完成支付回调幂等改造直到稳定。
 失败时：保存日志并继续修复；连续停滞时更换结构性方案。
 ```
 
-Skill 会生成 `.harness/loop.json`、持久状态、心跳和项目规则，并启动脱离当前聊天的常驻 supervisor。Supervisor 每轮创建全新 Claude Code/Codex agent，独立运行验收，失败后继续下一轮，停滞后强制转向，直至验收通过、用户停止、达到用户定义的限制，或出现外部硬阻塞。循环过程中默认不向用户提问。
+Skill 首次使用时生成 `.harness` 基础设施。此后每一个新的 Loop 意图都会分配连续编号并创建 `.harness/tasks/task-NNNNNN/`，独立保存合同、状态、发现和日志；不会覆盖前一个任务。常驻 supervisor 自动领取队列任务，每轮创建全新 Claude Code/Codex agent，独立运行验收，失败后继续下一轮，停滞后强制转向，直至验收通过或出现无法自行确定的外部硬阻塞。全程默认不需要用户参与。
 
 ## 从本地安装
 
@@ -39,9 +39,26 @@ Loop 意图：完成支付回调幂等改造并持续修复直到稳定。
 成功自动化：提交 Git、部署 staging、运行 smoke test。
 ```
 
-Codex/Claude Code 会隐式启用 Harness，内部初始化 `.harness`、生成 task spec、拆分依赖 DAG、编排 planner/worker/verifier，并启动长程循环。脚本和 CLI 仅供 Agent 内部执行。
+Codex/Claude Code 会隐式启用 Harness：不存在时只初始化一次基础设施；每次识别到新意图时自动创建下一个 `task-NNNNNN`，生成 task spec、拆分依赖 DAG、编排 planner/worker/verifier，并立刻加入无人值守执行队列。脚本和 CLI 仅供 Agent 内部执行。
 
-内部编译完成后会立即启动后台 supervisor 并返回 PID，不需要保持聊天窗口。每个任务生成 `.harness/tasks/<task-id>/state/` 与 `/logs/`，并同时写入 Claude Code、Codex adapter；两种 agent 都从同一份任务状态恢复，不依赖聊天历史。`.harness/state/loop-runtime.json` 保存 supervisor 运行状态。
+内部编译完成后会先将不可变合同快照到 `.harness/tasks/task-NNNNNN/contract.json`，再立即启动后台 supervisor；已有 supervisor 时只入队，不重复启动。每个任务都生成以下核心文件：
+
+```text
+.harness/tasks/task-NNNNNN/
+├── contract.json
+├── state/
+│   ├── task_spec.md
+│   ├── progress.json
+│   ├── findings.jsonl
+│   ├── directions_tried.json
+│   └── iteration_log.jsonl
+└── logs/
+    ├── work.jsonl
+    ├── orchestrator.jsonl
+    └── heartbeat.jsonl
+```
+
+两种 agent 都从同一份任务状态恢复，不依赖聊天历史。任务完成后 supervisor 回到 `idle` 等待下一条新意图。
 
 ## 从 GitHub 安装
 

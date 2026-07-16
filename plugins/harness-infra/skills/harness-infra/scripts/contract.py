@@ -6,8 +6,8 @@ from typing import Any
 from common import atomic_json, read_json, require_harness
 
 
-def configure(
-    root: Path, objective: str, provider: str | None = None,
+def compile_contract(
+    contract: dict[str, Any], objective: str, provider: str | None = None,
     acceptance_commands: list[str] | None = None, acceptance_files: list[str] | None = None,
     worker_command: str | None = None, on_success: list[str] | None = None,
     on_failure: list[str] | None = None, on_stall: list[str] | None = None,
@@ -16,9 +16,6 @@ def configure(
     validation: list[str] | None = None, acceptance_notes: list[str] | None = None,
     constraints: list[str] | None = None,
 ) -> dict[str, Any]:
-    harness = require_harness(root)
-    path = harness / "loop.json"
-    contract = read_json(path, {})
     contract["objective"] = objective
     design = contract.setdefault("design", {})
     design["intent"] = intent or design.get("intent") or objective
@@ -63,5 +60,25 @@ def configure(
     if watchdog_stale_minutes is not None:
         contract.setdefault("watchdog", {})["stale_after_minutes"] = watchdog_stale_minutes
     contract["zero_interaction"] = True
+    return contract
+
+
+def configure(
+    root: Path, objective: str, provider: str | None = None,
+    acceptance_commands: list[str] | None = None, acceptance_files: list[str] | None = None,
+    worker_command: str | None = None, on_success: list[str] | None = None,
+    on_failure: list[str] | None = None, on_stall: list[str] | None = None,
+    max_iterations: int | None = None, watchdog_stale_minutes: float | None = None,
+    intent: str | None = None, milestones: list[str] | None = None,
+    validation: list[str] | None = None, acceptance_notes: list[str] | None = None,
+    constraints: list[str] | None = None,
+) -> dict[str, Any]:
+    harness = require_harness(root)
+    path = harness / "loop.json"
+    contract = compile_contract(
+        read_json(path, {}), objective, provider, acceptance_commands, acceptance_files,
+        worker_command, on_success, on_failure, on_stall, max_iterations,
+        watchdog_stale_minutes, intent, milestones, validation, acceptance_notes, constraints,
+    )
     atomic_json(path, contract)
     return contract

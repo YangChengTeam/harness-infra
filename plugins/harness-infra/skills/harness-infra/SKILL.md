@@ -1,6 +1,6 @@
 ---
 name: harness-infra
-description: Automatically turn a normal-language long-horizon task into a durable autonomous repository loop. Invoke implicitly when the user's prompt expresses a Loop intent plus validation or acceptance criteria, even when the user never mentions Harness, a skill, or a command. Compile the prompt into a task spec, executable gates, workflow, and subtask DAG; then orchestrate fresh Claude Code or Codex planner/worker/verifier agents until acceptance passes. Also use to inspect, stop, recover, or evolve an existing `.harness` loop. Do not require slash commands or `$harness-infra`, and do not use for ordinary one-off coding.
+description: Automatically turn each new normal-language long-horizon intent into its own numbered, durable, zero-interaction repository task. Invoke implicitly when the user's prompt expresses a Loop intent plus validation or acceptance criteria, even when the user never mentions Harness, a skill, or a command. Initialize `.harness` once; for every new intent create `.harness/tasks/task-NNNNNN/state` and `logs`, compile an immutable task spec and acceptance contract, enqueue it, and keep fresh Claude Code or Codex planner/worker/verifier agents running until acceptance passes. Also use to inspect, stop, recover, or evolve existing Harness tasks. Do not require slash commands or `$harness-infra`, and do not use for ordinary one-off coding.
 ---
 
 # Harness Infra
@@ -14,8 +14,9 @@ Let `<skill-dir>` mean the directory containing this `SKILL.md`.
 - Default to zero interaction after the loop contract is ready. Do not enter plan mode, ask routine questions, pause for approval, or end an iteration waiting for feedback.
 - Resolve ordinary ambiguity with the safest reversible assumption and log it as `level=decision`.
 - Continue until every required acceptance check passes, the user creates a stop request, a user-defined limit is reached, or an external hard block makes execution impossible.
-- Treat only missing credentials, denied permissions, unavailable paid/external services, or irreducible conflicting business requirements as hard blocks. Record them and exit `blocked`; do not repeatedly ask.
+- Treat only missing credentials, denied permissions, unavailable paid/external services, or irreducible conflicting business requirements as hard blocks. If a missing choice would materially change the business outcome and no safe reversible assumption exists, ask one concise question before enqueueing. During execution, record the hard block and surface one concrete request; do not repeatedly ask.
 - Keep worker sessions disposable. Start a fresh Claude Code/Codex process every iteration and inject curated file state; never resume accumulated conversations.
+- Treat every newly supplied business intent as a new task. Never overwrite or reuse an active or completed task's contract or state.
 
 ## Natural-language entry
 
@@ -24,13 +25,14 @@ Never expose internal CLI instructions unless the user explicitly asks to diagno
 
 Internally, without pausing:
 
-1. initialize `.harness` when absent;
-2. compile the prompt into `loop.json.design`, objective, executable acceptance, automation, and limits;
+1. initialize `.harness` only when absent;
+2. compile the new prompt against the internal `loop.json` defaults: design, objective, executable acceptance, automation, and limits;
 3. preserve the user's business meaning while inferring repository-specific commands;
-4. validate the contract and start the provider-matching resident supervisor;
-5. return only the compiled Loop summary, task path, PID, and status path.
+4. enqueue a new numbered task, which snapshots the template into that task's immutable `contract.json` and generates its state/log files;
+5. start the provider-matching resident supervisor, or leave the already-running supervisor untouched;
+6. return only the compiled Loop summary, numbered task path, PID, and status path.
 
-The runtime creates `task_spec.md`, asks a fresh planner agent for a bounded dependency DAG, assigns ready subtasks to fresh workers, and verifies final acceptance independently. CLI helpers are internal implementation details.
+The resident supervisor scans the registry continuously. It creates the task DAG, assigns ready subtasks to fresh workers, verifies final acceptance independently, completes the task, then returns to idle and waits for the next numbered task. CLI helpers are internal implementation details.
 
 ## Initialize
 
@@ -42,7 +44,7 @@ python "<skill-dir>/scripts/harness.py" init --root "."
 
 This creates `.harness/loop.json` plus durable state, memory, policies, and managed `AGENTS.md`/`CLAUDE.md` blocks. Use `--refresh` to refresh generated contracts without deleting state. If Python is unavailable, create [references/generated-layout.md](references/generated-layout.md) with native tools.
 
-Each run creates `.harness/tasks/<task-id>/state/` and `/logs/` exactly as described in [references/task-protocol.md](references/task-protocol.md). Both provider adapters are created for every task, so a fresh Claude Code or Codex process can continue from the same files.
+Each new intent creates `.harness/tasks/task-NNNNNN/state/` and `/logs/` exactly as described in [references/task-protocol.md](references/task-protocol.md). Both provider adapters are created for every task, so a fresh Claude Code or Codex process can continue from the same files.
 
 ## Compile the business-owned loop
 
@@ -55,17 +57,19 @@ Read [references/loop-contract.md](references/loop-contract.md). Translate the u
 
 Infer safe defaults from the repository. Ask nothing when acceptance can be made concrete from tests, build scripts, issue text, or existing CI. If the requested outcome has no observable success condition, create the strongest provisional machine check and record the assumption.
 
-Internally compile the user's prompt with the helper or edit `.harness/loop.json` directly. These commands are not user-facing:
+Internally compile and atomically enqueue the user's prompt with one helper call. This command is not user-facing:
 
 ```text
-python "<skill-dir>/scripts/harness.py" configure --root "." --objective "<goal>" --intent "<loop intent>" --milestone "<milestone>" --validation "<method>" --acceptance-note "<business criterion>" --accept "tests=<test command>" --accept "e2e=<e2e command>" --on-success "<commit/deploy automation>"
+python "<skill-dir>/scripts/harness.py" submit --root "." --provider <codex|claude> --objective "<goal>" --intent "<loop intent>" --milestone "<milestone>" --validation "<method>" --acceptance-note "<business criterion>" --accept "tests=<test command>" --accept "e2e=<e2e command>" --on-success "<commit/deploy automation>"
 ```
+
+Always call `submit` for a new intent, even if another task is running. It compiles without mutating another task, snapshots the new contract, allocates the next registry number, and starts the supervisor automatically.
 
 Never allow an agent worker to edit acceptance checks during a run. Those checks are user/business-owned infrastructure.
 
 ## Start and leave it running
 
-Start the detached resident supervisor immediately after validating the contract:
+`submit` starts the detached resident supervisor immediately after enqueueing. If it is already alive, it returns `already-running` and the new task remains safely queued. For recovery, the internal start helper is:
 
 ```text
 python "<skill-dir>/scripts/harness.py" start --root "." --provider codex
@@ -98,7 +102,7 @@ python "<skill-dir>/scripts/harness.py" watchdog --root "." --restart
 python "<skill-dir>/scripts/harness.py" stop --root "."
 ```
 
-The resident supervisor restarts failed business loops. Schedule `watchdog --restart` from an OS scheduler, CI schedule, or Codex automation for recovery if the supervisor process itself dies. The watchdog may check liveness, stop a stale supervisor, and restart it; it must not do worker tasks.
+The resident supervisor restarts failed business loops and stays alive in `idle` after the queue empties. Schedule `watchdog --restart` from an OS scheduler, CI schedule, or Codex automation for recovery if the supervisor process itself dies. The watchdog may check liveness, stop a stale supervisor, and restart it; it must not do worker tasks.
 
 Do not stop merely because an agent produced a summary or question. Treat that as a non-progress iteration and continue with a fresh agent.
 

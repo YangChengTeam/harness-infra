@@ -8,11 +8,32 @@ from pathlib import Path
 from typing import Any
 
 from bootstrap import initialize
-from contract import configure
+from common import read_json, require_harness
+from contract import compile_contract, configure
 from doctor import diagnose
 from evolution import observe, promote
-from runtime import patrol, run_loop, start_detached, stop_loop, supervise
+from runtime import run_loop
 from state import create_task, event, set_status, status
+from supervisor_runtime import patrol, start_detached, stop_loop, supervise
+
+
+def add_contract_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--root", default=".")
+    command.add_argument("--objective", required=True)
+    command.add_argument("--provider", choices=("auto", "codex", "claude"))
+    command.add_argument("--accept", action="append", default=[])
+    command.add_argument("--accept-file", action="append", default=[])
+    command.add_argument("--worker-command")
+    command.add_argument("--on-success", action="append")
+    command.add_argument("--on-failure", action="append")
+    command.add_argument("--on-stall", action="append")
+    command.add_argument("--max-iterations", type=int)
+    command.add_argument("--watchdog-stale-minutes", type=float)
+    command.add_argument("--intent")
+    command.add_argument("--milestone", action="append")
+    command.add_argument("--validation", action="append")
+    command.add_argument("--acceptance-note", action="append")
+    command.add_argument("--constraint", action="append")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,25 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     new = commands.add_parser("new-task")
     new.add_argument("--root", default=".")
-    new.add_argument("--goal", required=True)
+    new.add_argument("--goal")
+    new.add_argument("--provider", choices=("auto", "codex", "claude"))
+    new.add_argument("--no-start", action="store_true")
 
-    config = commands.add_parser("configure")
-    config.add_argument("--root", default=".")
-    config.add_argument("--objective", required=True)
-    config.add_argument("--provider", choices=("auto", "codex", "claude"))
-    config.add_argument("--accept", action="append", default=[])
-    config.add_argument("--accept-file", action="append", default=[])
-    config.add_argument("--worker-command")
-    config.add_argument("--on-success", action="append")
-    config.add_argument("--on-failure", action="append")
-    config.add_argument("--on-stall", action="append")
-    config.add_argument("--max-iterations", type=int)
-    config.add_argument("--watchdog-stale-minutes", type=float)
-    config.add_argument("--intent")
-    config.add_argument("--milestone", action="append")
-    config.add_argument("--validation", action="append")
-    config.add_argument("--acceptance-note", action="append")
-    config.add_argument("--constraint", action="append")
+    add_contract_arguments(commands.add_parser("configure"))
+    add_contract_arguments(commands.add_parser("submit"))
 
     start = commands.add_parser("start")
     start.add_argument("--root", default=".")
@@ -103,7 +111,34 @@ def execute(args: argparse.Namespace) -> Any:
     if args.command == "init":
         return initialize(root, args.refresh)
     if args.command == "new-task":
-        return create_task(root, args.goal)
+        harness = require_harness(root)
+        contract = read_json(harness / "loop.json", {})
+        if args.goal:
+            contract["objective"] = args.goal
+            contract.setdefault("design", {})["intent"] = args.goal
+        if args.provider:
+            contract["provider"] = args.provider
+        if not str(contract.get("objective", "")).strip():
+            raise ValueError("new task requires a compiled objective")
+        if not contract.get("acceptance"):
+            raise ValueError("new task requires at least one acceptance check")
+        task = create_task(root, contract, contract.get("provider", "auto"))
+        supervisor = None if args.no_start else start_detached(root, args.provider, Path(__file__).resolve())
+        return {"task": task, "task_path": str(harness / "tasks" / task["task_id"]), "supervisor": supervisor}
+    if args.command == "submit":
+        harness = require_harness(root)
+        contract = compile_contract(
+            read_json(harness / "loop.json", {}), args.objective, args.provider,
+            args.accept, args.accept_file, args.worker_command, args.on_success,
+            args.on_failure, args.on_stall, args.max_iterations,
+            args.watchdog_stale_minutes, args.intent, args.milestone,
+            args.validation, args.acceptance_note, args.constraint,
+        )
+        if not contract.get("acceptance"):
+            raise ValueError("new task requires at least one acceptance check")
+        task = create_task(root, contract, contract.get("provider", "auto"))
+        supervisor = start_detached(root, args.provider, Path(__file__).resolve())
+        return {"task": task, "task_path": str(harness / "tasks" / task["task_id"]), "supervisor": supervisor}
     if args.command == "configure":
         return configure(
             root, args.objective, args.provider, args.accept, args.accept_file,
